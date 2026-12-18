@@ -1,15 +1,35 @@
 #pragma once
-#include <stdio.h>
 #include "driver/ledc.h"
 
+// #define HARDWARE_JULALYS
+#define HARDWARE_KUBBELYS
+
 #define FIRMWARE_VERSION 101    // Format 100=>1.01
-#define PWM_CHANNEL_MAX_COUNT
-#define PIN_LED_RED GPIO_NUM_18 // PWM1 - nærmest PCB edge, +V er nærmest midten
-#define PIN_LED_GREEN GPIO_NUM_5 // PWM2
-#define PIN_LED_BLUE GPIO_NUM_6 // PWM3
-#define PIN_LED_WHITE GPIO_NUM_7 // PWM4
+
+
+#ifdef HARDWARE_JULALYS
+#define PWM_CHANNEL_MAX_COUNT 4
+#define PIN_LED_1 GPIO_NUM_18 // PWM1 - nærmest PCB edge, +V er nærmest midten
+#define PIN_LED_2 GPIO_NUM_5 // PWM2
+#define PIN_LED_3 GPIO_NUM_6 // PWM3
+#define PIN_LED_4 GPIO_NUM_7 // PWM4
+
 #define BATTERY_VOLTAGE_CHANNEL ADC_CHANNEL_2
 #define BATTERY_VOLTAGE_FACTOR  0.00144415337;// 1/692.5//    1/812.5 // 4.015V=>3262 Divider 8k2 + 12k
+#endif
+
+#ifdef HARDWARE_KUBBELYS
+#define PWM_CHANNEL_MAX_COUNT 6
+#define PIN_LED_1 GPIO_NUM_7
+#define PIN_LED_2 GPIO_NUM_6
+#define PIN_LED_3 GPIO_NUM_5
+#define PIN_LED_4 GPIO_NUM_4
+#define PIN_LED_5 GPIO_NUM_18
+#define PIN_LED_6 GPIO_NUM_10
+#define BATTERY_VOLTAGE_CHANNEL ADC_CHANNEL_3
+#define BATTERY_VOLTAGE_FACTOR  0.00144415337;
+#endif
+
 #define BATTERY_FILTER_FACTOR 0.01
 
 

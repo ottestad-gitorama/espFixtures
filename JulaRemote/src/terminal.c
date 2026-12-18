@@ -1,5 +1,4 @@
 #include "terminal.h"
-#include "common.h"
 
 void terminalSetup(){
     uart_config_t uart_config = {
@@ -209,7 +208,7 @@ void showConfigFromPeerList(int peerNo){
     } else {printf("wifi ch: -\t");}
     sendMessage(peerList[peerNo], MSG_CONFIG_REQUEST, CFG_ADDRESS, 0);
     if (waitForReply()){
-        if (config_reply_parameter_no == CFG_ADDRESS){printf("adr:%i\t", config_reply_value);}
+        if (config_reply_parameter_no == CFG_ADDRESS){printf("adr:%i\t", config_reply_value+1);}
     } else {printf("adr: -\t");}
     sendMessage(peerList[peerNo], MSG_CONFIG_REQUEST, CFG_CHANNEL_COUNT, 0);
     if (waitForReply()){
@@ -292,7 +291,10 @@ void terminalParse(char *str){
         }
         if (!strcmp(pieces[0], "discover")){
             removeAllPeers();
-            sendMessage(broadcastAddress, MSG_DISCOVER, 0, 0);
+            for (int i=0; i<5; i++){
+                sendMessage(broadcastAddress, MSG_DISCOVER, 0, 0);
+                delay(20);
+            }
             delay(DISCOVER_REPLY_COUNT*DISCOVER_REPLY_RANDOM_TIME);
             listPeers();
             parsed = true;
@@ -391,7 +393,7 @@ void terminalParse(char *str){
             uint8_t peerNo = atoi(pieces[1]);
             uint8_t adr = atoi(pieces[2]);
             printf("Set dmx adr on peer no %i to %i\n", peerNo, adr);
-            sendMessage(peerList[peerNo], MSG_CONFIG_SET, CFG_ADDRESS, adr);
+            sendMessage(peerList[peerNo], MSG_CONFIG_SET, CFG_ADDRESS, adr-1);
             parsed = true;
         }
         if (!strcmp(pieces[0], "count")){

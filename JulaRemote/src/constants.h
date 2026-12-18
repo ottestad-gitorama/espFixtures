@@ -18,7 +18,11 @@
 
 #define DMX_IN  GPIO_NUM_20
 
-// Layout:
+#define LOW_BAT_WARNING 3100 // in mV
+#define DMX_TIMEOUT 100 // Time in ms since last dmx rx before dmx is concidered disconnected.
+
+
+// UI Layout:
 //       A       A
 //      SW1 LED SW2     POT1
 //       B       B

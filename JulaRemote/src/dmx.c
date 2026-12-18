@@ -189,6 +189,7 @@ void dmxSetup(void)
     initialized = true;
 }
 
+
 bool dmxUpdate(void)
 {
     bool updated = false;

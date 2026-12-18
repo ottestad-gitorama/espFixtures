@@ -76,15 +76,38 @@ void setPeer(uint8_t * _peerAddress){
 void on_data_recv(const esp_now_recv_info_t * esp_now_info, const uint8_t *incomingData, int len) {
   if (!checkCRC(incomingData, len)) return;
 
-  // message_t and light_frame_t shares same header, so this works for initial checks
+  // all messages shares same header, so this works for initial checks
   const message_t* message =  (message_t*) incomingData;
   if (message->protocol_version != PROTOCOL_VERSION) {printf("Wrong protocol\n"); return;}
   message_enum msg_type = message->message_type;
-
-  if (msg_type==MSG_LIGHT_FRAME){
-    if (len != sizeof(light_frame_t)) {printf("Wrong light frame size\n"); return;}
-  } else {
-    if (len != sizeof(message_t)) {printf("Wrong message size\n"); return;}
+  switch(msg_type){
+    case MSG_OTA_BEGIN:
+      if (len != sizeof(ota_begin_t)) {printf("Wrong ota begin size\n"); return;}
+      break;
+    case MSG_OTA_DATA:
+      if (len != sizeof(ota_data_t)) {printf("Wrong ota data size\n"); return;}
+      break;
+    case MSG_OTA_ACK:
+      printf("unexpected ota ack\n"); return;
+      break;
+    case MSG_OTA_END:
+    case MSG_OTA_REBOOT:
+    case MSG_OTA_ABORT:
+      if (len != sizeof(ota_control_t)) {printf("Wrong ota control size\n"); return;}    
+      break;
+    case MSG_LIGHT_FRAME:
+      if (len != sizeof(light_frame_t)) {printf("Wrong light frame size\n"); return;}
+      break;
+    case MSG_DISCOVER:
+    case MSG_IDENTIFY:
+    case MSG_STATUS_REQUEST:
+    case MSG_CONFIG_SET:
+    case MSG_CONFIG_REQUEST:
+      if (len != sizeof(message_t)) {printf("Wrong message size\n"); return;}
+      break;
+    default:
+      printf("Illegal message: %i\n", msg_type); return;
+      break;
   }
 
   if (!peerSet) setPeer(esp_now_info->src_addr); // First legal rx selects as master
@@ -93,10 +116,17 @@ void on_data_recv(const esp_now_recv_info_t * esp_now_info, const uint8_t *incom
 
   switch (msg_type)
   {
+    case MSG_OTA_BEGIN:
+    case MSG_OTA_DATA:
+    case MSG_OTA_END:
+    case MSG_OTA_REBOOT:
+    case MSG_OTA_ABORT:
+      ota_setPendingMessage(esp_now_info->src_addr, incomingData, len);
+      break;
     case MSG_LIGHT_FRAME:
       {
         const light_frame_t* light_frame = (const light_frame_t*) incomingData;
-        memcpy(dmx_universe, light_frame->data, DMX_UNIVERSE_SIZE);
+        memcpy(dmx_universe, light_frame->data, DMX_TRANSMITTED_UNIVERSE_SIZE);
 
         if (first_packet_loss_scan) {
             first_packet_loss_scan = false;
@@ -181,6 +211,7 @@ void sendStatus(){
   }
 }
 
+
 void changeWifiChannel(uint8_t wifiChannel) {
     wifi_country_t country;
     ESP_ERROR_CHECK(esp_wifi_get_country(&country));
@@ -197,4 +228,163 @@ void changeWifiChannel(uint8_t wifiChannel) {
 bool isLegalWifiChannel(uint8_t wifiChannel){
   return ((wifiChannel>=1) && (wifiChannel<=11));
 }
+
+
+// OTA from here /////////////////////////////////////////////////
+
+
+bool ota_pending;
+uint8_t ota_pending_peer_address[6];
+uint8_t ota_pending_message[250];
+
+static esp_ota_handle_t ota_handle;
+static const esp_partition_t *ota_partition;
+bool ota_active = false;
+uint32_t ota_session_id = 0;
+uint32_t ota_offset = 0;
+uint32_t ota_firmware_size;
+bool ota_upload_successfull = false;
+
+void ota_setPendingMessage(const uint8_t *peer_address, const uint8_t *message, int len){
+  // Store ota message to perform them inside main loop
+  if (__atomic_load_n(&ota_pending, __ATOMIC_ACQUIRE)) return; // ignore incomming if one in queue. Master will resend.
+  if (len < 4 || len > sizeof(ota_pending_message)) return; // ignore because too long for buffer.
+  memcpy(ota_pending_peer_address, peer_address, 6);
+  memcpy(ota_pending_message, message, len);
+  __atomic_store_n(&ota_pending, true, __ATOMIC_RELEASE);
+}
+
+void ota_doPendingMessage(){
+  // perform the ota message in queueueueueue
+  if (!__atomic_load_n(&ota_pending, __ATOMIC_ACQUIRE)) return;
+  const ota_control_t* msg = (ota_control_t*) ota_pending_message; // same header for all
+  switch(msg->message_type){
+    case MSG_OTA_BEGIN:
+      ota_begin(ota_pending_peer_address, (ota_begin_t*) ota_pending_message);
+      break;
+    case MSG_OTA_DATA:
+      ota_data(ota_pending_peer_address, (ota_data_t*) ota_pending_message);
+      break;
+    case MSG_OTA_END:
+      ota_end(ota_pending_peer_address, (ota_control_t*) ota_pending_message);
+      break;
+    case MSG_OTA_REBOOT:
+      ota_reboot(ota_pending_peer_address, (ota_control_t*) ota_pending_message);
+      break;
+    case MSG_OTA_ABORT:
+      ota_abort(ota_pending_peer_address, (ota_control_t*) ota_pending_message);
+      break;
+  }
+  __atomic_store_n(&ota_pending, false, __ATOMIC_RELEASE);
+  
+}
+
+bool ota_Acknowledge(const uint8_t *peer_address, uint8_t type, uint8_t status){
+  ota_ack_t msg;
+  msg.protocol_version = PROTOCOL_VERSION;
+  msg.message_type = MSG_OTA_ACK;
+  msg.acknowledged_type = type;
+  msg.next_offset = ota_offset;
+  msg.session_id = ota_session_id;
+  msg.status = status;
+  msg.crc = getCRC((const uint8_t *) &msg, sizeof(ota_ack_t)-2);
+  esp_err_t err = esp_now_send(peer_address, (uint8_t *) &msg, sizeof(ota_ack_t)); 
+  return (err == ESP_OK); // not used for now but who knows
+
+}
+
+void ota_begin(const uint8_t *peer_address, ota_begin_t *msg){
+  if (ota_active){
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  }
+  
+  ota_firmware_size = msg->firmware_size;
+  ota_session_id = msg->session_id;
+  ota_partition = esp_ota_get_next_update_partition(NULL);
+  esp_err_t err = esp_ota_begin(
+      ota_partition,
+      msg->firmware_size,
+      &ota_handle
+  );
+  ota_offset = 0;
+  ota_upload_successfull = false;
+  ota_active = (err == ESP_OK);
+  ota_Acknowledge(peer_address, msg->message_type, err == ESP_OK);
+}
+
+void ota_data(const uint8_t *peer_address, ota_data_t *msg){
+  if (msg->session_id != ota_session_id) return; // Ignore other sessions
+  if (!ota_active){
+    ota_Acknowledge(peer_address, msg->message_type, false); // No active session
+    return;
+  }
+  if (msg->data_length > OTA_CHUNK_SIZE) {
+    ota_Acknowledge(peer_address, msg->message_type, false); // Too long
+    return;
+  }
+  if (msg->offset < ota_offset){ // ignore but send new ack if repeated data
+    ota_Acknowledge(peer_address, msg->message_type, true);
+    return;
+  } 
+  if (msg->offset > ota_offset){ // Fail - abort
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  } 
+  if (msg->offset + msg->data_length > ota_firmware_size){ // Fail - abort
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;  
+  }
+  esp_err_t err = esp_ota_write(
+      ota_handle,
+      msg->data,
+      msg->data_length
+  );
+  if (err == ESP_OK) ota_offset += msg->data_length;
+  ota_Acknowledge(peer_address, msg->message_type, err == ESP_OK);
+}
+
+void ota_end(const uint8_t *peer_address, ota_control_t *msg){
+  if (msg->session_id != ota_session_id) return; // Ignore other sessions
+  if (!ota_active){
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  }
+  if (ota_upload_successfull){
+    ota_Acknowledge(peer_address, msg->message_type, true); // send new ack
+    return;    
+  }
+  if (ota_offset != ota_firmware_size) {
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  }
+  esp_err_t err = esp_ota_end(ota_handle);
+  ota_upload_successfull = (err==ESP_OK);
+  ota_Acknowledge(peer_address, msg->message_type, err == ESP_OK);
+}
+
+void ota_reboot(const uint8_t *peer_address, ota_control_t *msg){
+  if (msg->session_id != ota_session_id) return; // Ignore other sessions
+  if (!ota_upload_successfull){
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  }
+  esp_err_t err = esp_ota_set_boot_partition(ota_partition);
+  ota_Acknowledge(peer_address, msg->message_type, err == ESP_OK);
+  delay(50); // Give acknowledge time to transmit
+  if (err == ESP_OK) esp_restart();
+}
+
+void ota_abort(const uint8_t *peer_address, ota_control_t *msg){
+  if (msg->session_id != ota_session_id) return; // Ignore other sessions
+  ota_upload_successfull = false;
+  if (!ota_active){
+    ota_Acknowledge(peer_address, msg->message_type, false);
+    return;
+  }
+  esp_err_t err = esp_ota_abort(ota_handle);
+  ota_active = false;
+  ota_Acknowledge(peer_address, msg->message_type, err == ESP_OK);
+}
+
 

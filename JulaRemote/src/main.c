@@ -1,30 +1,77 @@
 #include "radio.h"
 #include "constants.h"
 #include "terminal.h"
-#include "common.h"
 #include "storage.h"
 #include "io.h"
 #include "dmx.h"
+#include "esp_random.h"
 
+uint32_t lastDMXUpdateTime = 0;
+bool receivingDMX = false;
+
+void countFixtures(){
+    removeAllPeers();
+    ledOff();
+    for (int i=0; i<5; i++){
+        sendMessage(broadcastAddress, MSG_DISCOVER, 0, 0);
+        delay(20);
+    }
+    uint32_t st = millis();
+    while(millis()-st < DISCOVER_REPLY_COUNT*DISCOVER_REPLY_RANDOM_TIME){
+        ledRed();
+        delay(10);
+        ledGreen();
+        delay(10);
+    }
+    ledOff();
+    delay(500);
+    for (int i = 0; i<peerCount; i++){
+        sendMessage(peerList[i], MSG_STATUS_REQUEST, 0, 0);
+        if (waitForReply()){
+            if(status_reply.battery_mv < LOW_BAT_WARNING){
+                ledRed();
+            } else {
+                ledGreen();
+            }
+            delay(100);
+            ledOff();
+            delay(400);
+        }
+    }
+}
+
+uint32_t nextRandomBlinkTime[512] = {0};
 
 void app_main() {
     initNVS();
     ioSetup();
     ledRed();
+    delay(10);
+    printf("Radio setup\n");
     radioSetup();
+    delay(10);
+    printf("Terminal setup\n");
     terminalSetup();
+    delay(10);
+    printf("DMX setup\n");
     dmxSetup();
 
-    long testTime = millis();
-    int testCount = 0;
-    uint16_t lastTestLoss = 0;
+
     ledGreen();
+    printf("Init randomBlink\n");
+
     while (true){
         ioUpdate();
         terminalUpdate();
-        dmxUpdate();
+        if (dmxUpdate()){
+            lastDMXUpdateTime = millis();
+            receivingDMX = true;
+        }
+        if (millis()-lastDMXUpdateTime > DMX_TIMEOUT){
+            receivingDMX = false;
+        }
         {
-            printf("%i\t%i\t%i\t%i\t\n", dmx_universe[0], dmx_universe[1], dmx_universe[2], dmx_universe[3]);
+            // printf("%i\t%i\t%i\t%i\t\n", dmx_universe[0], dmx_universe[1], dmx_universe[2], dmx_universe[3]);
             // dmx_status_t s;
             // dmxGetStatus(&s);
             // printf("frames=%" PRIu32 " breaks=%" PRIu32 " slots=%u age=%" PRIu32
@@ -34,9 +81,13 @@ void app_main() {
             //        s.age_ms, s.boundary_drops, s.fifo_overflows,
             //        dmx_universe[0], dmx_universe[1], dmx_universe[511]);
         }
-        delay(20); 
+        delay(10); 
+        if (sw2a) {
+            countFixtures();
+            while(sw2a) ioUpdate(); // poor mans edge
+        }
        if (sw1a){
-        ledRed();
+        ledGreen();
         dmx_universe[1] = (uint8_t)(255*pots[0]);
         dmx_universe[2] = (uint8_t)(255*pots[0]);
         dmx_universe[3] = (uint8_t)(255*pots[0]);
@@ -54,26 +105,39 @@ void app_main() {
         dmx_universe[15] = (uint8_t)(255*pots[3]);
         dmx_universe[16] = (uint8_t)(255*pots[3]);
         dmx_universe[17] = (uint8_t)(255*pots[3]);
-       } else {
-          ledGreen();
-       }
-    
-       sendLightFrame();
-       testCount++;
-       #ifdef TEST_RADIO_RANGE
-       if (millis()-testTime>1000){
-        testTime = millis();
-                sendMessage(peerList[0], MSG_STATUS_REQUEST, 0, 0);
-                if (waitForReply()){
-                    uint16_t l = status_reply.packet_loss-lastTestLoss;
-                    lastTestLoss = status_reply.packet_loss;
-                    printf("Sent: %i\tLoss: %i\tTotal: %i\n",testCount, l ,status_reply.packet_loss);                    
+        } else { // DMX MODE
+            if (receivingDMX){
+                ledGreen();
+            } else {
+                ledRed();
+            }
+        }
+        if (sw1b){ // Random BLINK
+            int randomBlinkLength = (uint32_t)(400.0*pots[0]);
+            uint32_t randomBlinkRange = (uint32_t)(30000.0*pots[1]*pots[1]) + 200;
+            for (int i=1; i<18; i++){
+                uint32_t now = millis();
+                uint32_t remaining = nextRandomBlinkTime[i] - now;
+                if (now > nextRandomBlinkTime[i]) {
+                    dmx_universe[i] = 255;
 
-                }
+                    if (now > nextRandomBlinkTime[i] + randomBlinkLength) {
+                        nextRandomBlinkTime[i] =
+                            now + esp_random() % randomBlinkRange + 50 + randomBlinkLength;
+                    }
+                } else {
+                    uint32_t remaining = nextRandomBlinkTime[i] - now;
+                    uint32_t maxWait = randomBlinkRange + 400u + randomBlinkLength;
 
-        testCount = 0;
-       }
-       #endif
+                    if (remaining > maxWait) {
+                        nextRandomBlinkTime[i] = now - 1u;
+                    }
+
+                    dmx_universe[i] = 0;
+                }            
+            }
+        }
+        sendLightFrame();
     } 
 
 

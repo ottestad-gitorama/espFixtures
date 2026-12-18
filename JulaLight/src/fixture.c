@@ -1,41 +1,57 @@
 #include "fixture.h"
 
 fixture_config_t fixture_config;
-uint8_t channelValues[4];
+uint8_t channelValues[6];
 
 ledc_channel_config_t ledc_channel[PWM_CHANNEL_MAX_COUNT] = {
     {
-        .gpio_num   = PIN_LED_RED,
+        .gpio_num   = PIN_LED_1,
         .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel    = PWM_LED_RED,
+        .channel    = PWM_LED_1,
         .timer_sel  = LEDC_TIMER_0,
         .duty       = 0,
         .hpoint     = 0,
     },
     {
-        .gpio_num   = PIN_LED_GREEN,
+        .gpio_num   = PIN_LED_2,
         .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel    = PWM_LED_GREEN,
+        .channel    = PWM_LED_2,
         .timer_sel  = LEDC_TIMER_0,
         .duty       = 0,
         .hpoint     = 0,
     },
     {
-        .gpio_num   = PIN_LED_BLUE,
+        .gpio_num   = PIN_LED_3,
         .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel    = PWM_LED_BLUE,
+        .channel    = PWM_LED_3,
         .timer_sel  = LEDC_TIMER_0,
         .duty       = 0,
         .hpoint     = 0,
     },
     {
-        .gpio_num   = PIN_LED_WHITE,
+        .gpio_num   = PIN_LED_4,
         .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel    = PWM_LED_WHITE,
+        .channel    = PWM_LED_4,
         .timer_sel  = LEDC_TIMER_0,
         .duty       = 0,
         .hpoint     = 0,
     },
+    {
+        .gpio_num   = PIN_LED_5,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel    = PWM_LED_5,
+        .timer_sel  = LEDC_TIMER_0,
+        .duty       = 0,
+        .hpoint     = 0,
+    },
+    {
+        .gpio_num   = PIN_LED_6,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel    = PWM_LED_6,
+        .timer_sel  = LEDC_TIMER_0,
+        .duty       = 0,
+        .hpoint     = 0,
+    }
 };
 
 adc_oneshot_unit_handle_t adc_handle;
@@ -100,12 +116,14 @@ void setFixtureDefaults(){
     fixture_config.gamma[1] =2.0;
     fixture_config.gamma[2] =2.0;
     fixture_config.gamma[3] =2.0;
+    fixture_config.gamma[4] =2.0;
+    fixture_config.gamma[5] =2.0;
 }
 
 void setFixtureConfig(config_enum parameter, uint16_t value){
   switch(parameter){
     case CFG_ADDRESS:
-        if (value >= DMX_UNIVERSE_SIZE) {printf("Illegal address: %i\n", value); return;}
+        if (value >= DMX_TRANSMITTED_UNIVERSE_SIZE) {printf("Illegal address: %i\n", value); return;}
         fixture_config.dmx_address = value;
         saveSettings();
         break;
@@ -179,7 +197,7 @@ void fixtureInit(){
     loadSettings();
 
     // DMX init
-    for (int i=0; i < DMX_UNIVERSE_SIZE; i++){
+    for (int i=0; i < DMX_TRANSMITTED_UNIVERSE_SIZE; i++){
         dmx_universe[i] = 0;
     }
 
@@ -209,10 +227,10 @@ void fixtureInit(){
     // Battery analog setup
     adc_oneshot_chan_cfg_t channel_config = {
         .bitwidth = ADC_BITWIDTH_12,
-        .atten = ADC_ATTEN_DB_11,
+        .atten = ADC_ATTEN_DB_12,
     };
     adc_oneshot_config_channel(adc_handle, BATTERY_VOLTAGE_CHANNEL, &channel_config);
-    adc_calibration_init(ADC_UNIT_1, BATTERY_VOLTAGE_CHANNEL, ADC_ATTEN_DB_11, &adc1_cali_chan0_handle);    // adc1_config_width(ADC_WIDTH_BIT_12);      
+    adc_calibration_init(ADC_UNIT_1, BATTERY_VOLTAGE_CHANNEL, ADC_ATTEN_DB_12, &adc1_cali_chan0_handle);    // adc1_config_width(ADC_WIDTH_BIT_12);      
 
 }
 
@@ -239,7 +257,7 @@ void setW(uint8_t w){
     channelValues[1] = 0;
     channelValues[2] = 0;
     channelValues[3] = w;
-    setLedChannel(PWM_LED_WHITE, w, fixture_config.gamma[0]);
+    setLedChannel(PWM_LED_4, w, fixture_config.gamma[0]);
 }
 
 void setRGB(uint8_t r, uint8_t g, uint8_t b){
@@ -247,9 +265,9 @@ void setRGB(uint8_t r, uint8_t g, uint8_t b){
     channelValues[1] = g;
     channelValues[2] = b;
     channelValues[3] = 0;
-    setLedChannel(PWM_LED_RED, r, fixture_config.gamma[0]);
-    setLedChannel(PWM_LED_GREEN, g, fixture_config.gamma[1]);
-    setLedChannel(PWM_LED_BLUE, b, fixture_config.gamma[2]);
+    setLedChannel(PWM_LED_1, r, fixture_config.gamma[0]);
+    setLedChannel(PWM_LED_2, g, fixture_config.gamma[1]);
+    setLedChannel(PWM_LED_3, b, fixture_config.gamma[2]);
 }
 
 void setRGBW(uint8_t r, uint8_t g, uint8_t b, uint8_t w){
@@ -257,10 +275,34 @@ void setRGBW(uint8_t r, uint8_t g, uint8_t b, uint8_t w){
     channelValues[1] = g;
     channelValues[2] = b;
     channelValues[3] = w;
-    setLedChannel(PWM_LED_RED, r, fixture_config.gamma[0]);
-    setLedChannel(PWM_LED_GREEN, g, fixture_config.gamma[1]);
-    setLedChannel(PWM_LED_BLUE, b, fixture_config.gamma[2]);
-    setLedChannel(PWM_LED_WHITE, w, fixture_config.gamma[3]);
+    setLedChannel(PWM_LED_1, r, fixture_config.gamma[0]);
+    setLedChannel(PWM_LED_2, g, fixture_config.gamma[1]);
+    setLedChannel(PWM_LED_3, b, fixture_config.gamma[2]);
+    setLedChannel(PWM_LED_4, w, fixture_config.gamma[3]);
+}
+
+void setY(uint8_t channel, uint8_t value){
+    channelValues[channel] = value;
+    switch (channel){
+    case 0:
+        setLedChannel(PWM_LED_1, value, fixture_config.gamma[0]);
+        break;
+    case 1:
+        setLedChannel(PWM_LED_2, value, fixture_config.gamma[1]);
+        break;
+    case 2:
+        setLedChannel(PWM_LED_3, value, fixture_config.gamma[2]);
+        break;
+    case 3:
+        setLedChannel(PWM_LED_4, value, fixture_config.gamma[3]);
+        break;
+    case 4:
+        setLedChannel(PWM_LED_5, value, fixture_config.gamma[4]); 
+        break;
+    case 5:
+        setLedChannel(PWM_LED_6, value, fixture_config.gamma[5]);
+        break;
+    }
 }
 
 void fixtureIdentify(){

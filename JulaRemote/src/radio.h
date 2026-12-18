@@ -5,7 +5,7 @@
 #include "esp_now.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "common.h"
+#include "protocol.h"
 #include "utils.h"
 
 
@@ -19,3 +19,16 @@ bool waitForReply();
 void changeWifiChannel(uint8_t wifiChannel);
 bool isLegalWifiChannel(uint8_t wifiChannel);
 void removeAllPeers(void);
+
+
+bool ota_send_begin(const uint8_t *peer_address, 
+                         uint32_t session_id,
+                         uint32_t firmware_size);
+
+void ota_send_data(const uint8_t *peer_address, 
+                        uint32_t session_id,
+                         uint8_t *data, 
+                        uint16_t data_length, 
+                        uint32_t offset);
+
+void ota_send_control(const uint8_t *peer_address, uint32_t session_id, uint8_t message_type);

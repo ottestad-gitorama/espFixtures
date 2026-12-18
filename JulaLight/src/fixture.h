@@ -10,12 +10,15 @@
 #include "esp_log.h"
 #include "common.h"
 #include "radio.h"
+#include "SimplexNoise.h"
 
 
-#define PWM_LED_RED LEDC_CHANNEL_0
-#define PWM_LED_GREEN LEDC_CHANNEL_1
-#define PWM_LED_BLUE LEDC_CHANNEL_2
-#define PWM_LED_WHITE LEDC_CHANNEL_3
+#define PWM_LED_1 LEDC_CHANNEL_0
+#define PWM_LED_2 LEDC_CHANNEL_1
+#define PWM_LED_3 LEDC_CHANNEL_2
+#define PWM_LED_4 LEDC_CHANNEL_3
+#define PWM_LED_5 LEDC_CHANNEL_4
+#define PWM_LED_6 LEDC_CHANNEL_5
 
 
 
@@ -30,6 +33,7 @@ void setLedChannel(ledc_channel_t pwm_channel, uint8_t value, float gamma);
 void setW(uint8_t w);
 void setRGB(uint8_t r, uint8_t g, uint8_t b);
 void setRGBW(uint8_t r, uint8_t g, uint8_t b, uint8_t w);
+void setY(uint8_t channel, uint8_t value);
 void readBatteryVoltage();
 
 void fixtureIdentify();
@@ -40,4 +44,4 @@ void fixtureSetGamma(uint8_t ch, float gamma);
 
 extern float batteryVoltage;
 extern fixture_config_t fixture_config;
-extern uint8_t channelValues[4];
+extern uint8_t channelValues[6];

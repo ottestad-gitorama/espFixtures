@@ -8,6 +8,13 @@
 void app_main() {
   initNVS();
   fixtureInit();
+  while(true){
+    for (int i=0; i<6; i++){
+      setY(i, 255);
+      delay(100);      
+      setY(i, 0);
+    }
+  }
   radioSetup();
   changeWifiChannel(fixture_config.wifi_channel);
   print_mac_address();
@@ -29,6 +36,7 @@ void app_main() {
         doDiscoverBeaconing = false;
       }
       fixtureUpdate();
+      ota_doPendingMessage();
       delay(10);
       // printf("Battery voltage = %imV\n", (int)(batteryVoltage*1000));
     }

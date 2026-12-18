@@ -12,6 +12,8 @@ uint16_t config_reply_parameter_no = 0;
 uint16_t config_reply_value = 0;
 bool replyOk = false;
 
+
+
 uint16_t getCRC(const uint8_t *data, uint16_t len)
 {
     uint16_t crc = 0x0000;
@@ -82,14 +84,29 @@ void on_data_recv(const esp_now_recv_info_t * esp_now_info, const uint8_t *incom
   if (message->protocol_version != PROTOCOL_VERSION) {printf("Wrong protocol\n"); return;}
   message_enum msg_type = message->message_type;
 
-  if (msg_type==MSG_STATUS_REPLY){
-    if (len != sizeof(status_reply_t)) {printf("Wrong status reply size\n"); return;}
-  } else {
-    if (len != sizeof(message_t)) {printf("Wrong message size\n"); return;}
+  switch (msg_type){
+    case MSG_OTA_ACK:
+      if (len != sizeof(ota_ack_t)) {printf("Wrong ack size\n"); return;}
+      break;
+    case MSG_STATUS_REPLY:
+      if (len != sizeof(status_reply_t)) {printf("Wrong status reply size\n"); return;}
+      break;
+    case MSG_CONFIG_REPLY:
+    if (len != sizeof(message_t)) {printf("Wrong config reply size\n"); return;}
+      break;
+    case MSG_DISCOVER_REPLY:
+    if (len != sizeof(message_t)) {printf("Wrong discover reply size\n"); return;}
+      break;
+    default:
+      printf("Received wrong message type: %i\n", msg_type);
+      break;
   }
 
   switch (msg_type)
   {
+    case MSG_OTA_ACK:
+      replyOk = ota_check_acknowledge((ota_ack_t*) incomingData);
+      break;
     case MSG_STATUS_REPLY:
       {
         memcpy(&status_reply, incomingData, sizeof(status_reply_t));
@@ -116,12 +133,17 @@ void radioSetup() {
     printf("Initialize WiFi in Station mode\n");
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    esp_wifi_set_ps(WIFI_PS_MIN_MODEM ); // TESTCODE
-    ESP_ERROR_CHECK(esp_wifi_start());
+    printf("AAAAAAAAAAAAAA\n");
 
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    //    esp_wifi_set_ps(WIFI_PS_MIN_MODEM ); // TESTCODE
+    printf("BBBBBBBBBB\n");
+    ESP_ERROR_CHECK(esp_wifi_start());
+    printf("CCCCCCCCCC\n");
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
     // Initialize ESP-NOW
     printf("Initi ESP-now\n");
+    delay(10000);
     ESP_ERROR_CHECK(esp_now_init());
     ESP_ERROR_CHECK(esp_now_register_send_cb(on_data_sent));
     ESP_ERROR_CHECK(esp_now_register_recv_cb(on_data_recv));
@@ -132,37 +154,6 @@ void radioSetup() {
     ESP_ERROR_CHECK(esp_now_add_peer(&broadcastPeer));
 }
 
-// void send(uint8_t peerNo, uint8_t message, uint16_t par){
-//   replyOk = false;
-//   command_t command;
-//   command.protocol_version = PROTOCOL_VERSION;
-//   command.message_type = message;
-//   command.parameter = par;
-//   command.crc = getCRC((const uint8_t *) &command, sizeof(command_t)-2);
-//   esp_err_t err = esp_now_send(peerList[peerNo], (uint8_t *) &command, sizeof(command_t)); 
-//   if (err != ESP_OK) {
-//     printf("Esp error %i while sending\n", err);
-//   }
-// }
-
-// void sendDiscoverRequest(){
-//   // remove existing peers:
-//   for (int i = 0; i < peerCount; i++) {
-//     esp_now_del_peer(peerList[i]);
-//   }
-//   peerCount = 0;
-
-
-//   discover_t discover;
-//   discover.protocol_version = PROTOCOL_VERSION;
-//   discover.message_type = MSG_DISCOVER;
-//   discover.crc = getCRC((const uint8_t *) &discover, sizeof(discover_t)-2);
-
-//   esp_err_t err = esp_now_send(broadcastAddress, (uint8_t *) &discover, sizeof(discover_t)); 
-//   if (err != ESP_OK) {
-//     printf("Esp error %i while sending\n", err);
-//   }
-// }
 
 void sendMessage(const uint8_t *peer_address,message_enum msg_type, uint16_t parameter, uint16_t value){
   replyOk = false;
@@ -230,5 +221,74 @@ void removeAllPeers(void) {
     }
     peerCount = 0;
     peerSet = false;
+}
+
+
+// OTA SYSTEM FROM HERE ///////////////////////////////////////////////////////
+
+uint32_t ota_session_id = 0;
+uint8_t ota_pending_request = 255;
+
+bool ota_check_acknowledge(ota_ack_t *msg){
+  // if (msg->session_id != ota_session_id) return false;
+  // if (msg->acknowledged_type != ota_pending_request) return false;
+  // ota_pending_request = 255;
+  // return true;
+  // // TODO: More checks to be done here?
+  // TODO: Skip this and just send it to usb terminal. 
+}
+
+bool ota_send_begin(const uint8_t *peer_address, 
+                         uint32_t session_id,
+                         uint32_t firmware_size){
+  // Returns true on successfull transmition
+  replyOk = false;
+  ota_begin_t msg;
+  msg.protocol_version = PROTOCOL_VERSION;
+  msg.message_type = MSG_OTA_BEGIN;
+  msg.firmware_size = firmware_size;
+  msg.session_id = session_id;
+  msg.crc = getCRC((const uint8_t *) &msg, sizeof(ota_begin_t)-2);
+  ota_session_id = session_id;
+  ota_pending_request = MSG_OTA_BEGIN;
+  esp_err_t err = esp_now_send(peer_address, (uint8_t *) &msg, sizeof(ota_begin_t)); 
+  return (err == ESP_OK);
+}
+
+bool ota_send_data(const uint8_t *peer_address, 
+                        uint32_t session_id,
+                         uint8_t *data, 
+                        uint16_t data_length, 
+                        uint32_t offset){
+  // Returns true on successfull transmition
+  replyOk = false;
+  ota_data_t msg = {0};
+  msg.protocol_version = PROTOCOL_VERSION;
+  msg.message_type = MSG_OTA_DATA;
+  msg.offset = offset;
+  msg.session_id = session_id;
+  if (data_length > OTA_CHUNK_SIZE) return false;
+  memcpy(msg.data, data, data_length);
+  msg.data_length = data_length;
+  msg.crc = getCRC((const uint8_t *) &msg, sizeof(ota_data_t)-2);
+  ota_session_id = session_id;
+  ota_pending_request = MSG_OTA_DATA;
+  esp_err_t err = esp_now_send(peer_address, (uint8_t *) &msg, sizeof(ota_data_t)); 
+  return (err == ESP_OK);
+}
+
+bool ota_send_control(const uint8_t *peer_address, uint32_t session_id, uint8_t message_type){
+  // Returns true on successfull transmition
+  // valid types are MSG_OTA_END, MESSAGE_OTA_ABORT and MESSAGE_OTA_REBOOT
+  replyOk = false;
+  ota_control_t msg;
+  msg.protocol_version = PROTOCOL_VERSION;
+  msg.message_type = message_type;
+  msg.session_id = session_id;
+  msg.crc = getCRC((const uint8_t *) &msg, sizeof(ota_control_t)-2);
+  ota_session_id = session_id;
+  ota_pending_request = message_type;
+  esp_err_t err = esp_now_send(peer_address, (uint8_t *) &msg, sizeof(ota_control_t)); 
+  return (err == ESP_OK);
 }
 
